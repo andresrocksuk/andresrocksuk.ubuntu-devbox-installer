@@ -377,6 +377,9 @@ install_docker_autostart() {
 # Sourced automatically via profile.d, bashrc, or BASH_ENV.
 # Does nothing if Docker is not installed or if dockerd is already running.
 
+# Guard: allow opting out in non-privileged container checks
+[ "${SKIP_DOCKER_AUTOSTART:-0}" = "1" ] && return 0 2>/dev/null || true
+
 # Guard: only if dockerd binary exists
 command -v dockerd >/dev/null 2>&1 || return 0 2>/dev/null || true
 
@@ -384,9 +387,9 @@ command -v dockerd >/dev/null 2>&1 || return 0 2>/dev/null || true
 pgrep -x dockerd >/dev/null 2>&1 && return 0 2>/dev/null && true
 
 # Start dockerd (use sudo when not root)
-echo "[docker-autostart] Starting Docker daemon..."
+echo "[docker-autostart] Starting Docker daemon..." >&2
 if [ "$(id -u)" -ne 0 ] && command -v sudo >/dev/null 2>&1; then
-    sudo dockerd > /var/log/dockerd.log 2>&1 &
+    sudo sh -c 'exec dockerd > /var/log/dockerd.log 2>&1 &'
 else
     dockerd > /var/log/dockerd.log 2>&1 &
 fi

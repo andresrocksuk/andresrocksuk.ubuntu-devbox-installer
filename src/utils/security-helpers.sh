@@ -37,27 +37,64 @@ validate_and_sanitize_url() {
         return 1
     fi
     
+    # Reject whitespace, control characters, and shell metacharacters
+    if [[ "$url" =~ [[:space:]\;\|\&\`\$\(\)\<\>\"\'] ]]; then
+        log_error "URL contains disallowed whitespace or shell metacharacters"
+        return 1
+    fi
+
     # Basic URL validation - must start with http:// or https://
     if [[ ! "$url" =~ ^https?:// ]]; then
         log_error "Invalid URL format: must start with http:// or https://"
         return 1
     fi
-    
-    # Check for common dangerous patterns
-    local dangerous_patterns=(
-        "localhost"
-        "127\."
-        "192\.168\."
-        "10\."
-        "172\.(1[6-9]|2[0-9]|3[01])\."
-        "file://"
-        "javascript:"
-        "data:"
+
+    # Reject dangerous schemes anywhere in URL
+    local dangerous_schemes=("file://" "javascript:" "data:")
+    for scheme in "${dangerous_schemes[@]}"; do
+        if [[ "$url" == *"$scheme"* ]]; then
+            log_error "URL contains potentially dangerous scheme: $scheme"
+            return 1
+        fi
+    done
+
+    # Extract hostname (strip scheme, userinfo, path/query/fragment, and port)
+    local authority="${url#http://}"
+    authority="${authority#https://}"
+    authority="${authority%%[/?#]*}"
+    local host="${authority##*@}"
+    if [[ "$host" =~ ^\[.*\] ]]; then
+        host="${host%%]*}]"
+    else
+        host="${host%%:*}"
+    fi
+    host="${host,,}"
+
+    if [ -z "$host" ]; then
+        log_error "URL is missing a valid hostname"
+        return 1
+    fi
+
+    # Check host against loopback, private, and link-local SSRF targets
+    local dangerous_hosts=(
+        "^localhost$"
+        "^localhost\."
+        "^0\.0\.0\.0$"
+        "^127\."
+        "^10\."
+        "^192\.168\."
+        "^169\.254\."
+        "^172\.(1[6-9]|2[0-9]|3[01])\."
+        "^\[::1\]$"
+        "^\[::\]$"
+        "^\[fe80:"
+        "^\[fc"
+        "^\[fd"
     )
-    
-    for pattern in "${dangerous_patterns[@]}"; do
-        if [[ "$url" =~ $pattern ]]; then
-            log_error "URL contains potentially dangerous pattern: $pattern"
+
+    for pattern in "${dangerous_hosts[@]}"; do
+        if [[ "$host" =~ $pattern ]]; then
+            log_error "URL host matches disallowed local/private network pattern: $pattern"
             return 1
         fi
     done

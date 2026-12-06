@@ -150,6 +150,7 @@ chmod +x "$FAKE_BIN_DIR/sudo"
 
 # Execute installer inside isolated sandbox environment
 export TEST_SANDBOX_DIR="$SANDBOX_DIR"
+export LOG_DIR="$SANDBOX_DIR/logs"
 export PATH="$FAKE_BIN_DIR:$FAKE_LOCAL_BIN:$PATH"
 
 if FORCE_INSTALL=true bash "$TARGET_SCRIPT"; then

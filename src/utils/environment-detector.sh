@@ -33,8 +33,8 @@ is_wsl_environment() {
 # Detect if running inside a Docker container
 # Returns 0 if container, 1 otherwise
 is_container_environment() {
-    # Check for .dockerenv file (Docker)
-    if [ -f /.dockerenv ]; then
+    # Check for .dockerenv (Docker) or .containerenv (Podman)
+    if [ -f /.dockerenv ] || [ -f /run/.containerenv ]; then
         return 0
     fi
     # Check cgroup for docker/containerd/lxc indicators
@@ -69,10 +69,12 @@ get_environment_type() {
         return 0
     fi
 
-    if is_wsl_environment; then
-        _DETECTED_ENV_TYPE="$ENV_TYPE_WSL"
-    elif is_container_environment; then
+    # Check container before WSL so containers running on Docker Desktop/WSL2
+    # are accurately detected as container environments.
+    if is_container_environment; then
         _DETECTED_ENV_TYPE="$ENV_TYPE_CONTAINER"
+    elif is_wsl_environment; then
+        _DETECTED_ENV_TYPE="$ENV_TYPE_WSL"
     else
         _DETECTED_ENV_TYPE="$ENV_TYPE_NATIVE"
     fi

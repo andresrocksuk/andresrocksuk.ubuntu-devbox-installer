@@ -27,6 +27,14 @@ run_shared_az() {
     AZURE_EXTENSION_DIR="$SHARED_EXTENSION_DIR" "$NATIVE_AZ_PATH" "$@"
 }
 
+run_shared_az_privileged() {
+    if [ "$EUID" -eq 0 ] || [ -w "$SHARED_EXTENSION_DIR" ]; then
+        AZURE_EXTENSION_DIR="$SHARED_EXTENSION_DIR" "$NATIVE_AZ_PATH" "$@"
+    else
+        sudo env AZURE_EXTENSION_DIR="$SHARED_EXTENSION_DIR" "$NATIVE_AZ_PATH" "$@"
+    fi
+}
+
 ensure_shared_extension_dir() {
     log_info "Ensuring shared Azure CLI extension directory exists: $SHARED_EXTENSION_DIR"
 
@@ -116,7 +124,7 @@ install_azure_devops_cli() {
         
         # Check for updates
         log_info "Checking for Azure DevOps CLI extension updates..."
-        if run_shared_az extension update --name azure-devops >/dev/null 2>&1; then
+        if run_shared_az_privileged extension update --name azure-devops >/dev/null 2>&1; then
             local new_version
             new_version="$(get_shared_extension_version)"
             if [ "$current_version" != "$new_version" ]; then
@@ -135,7 +143,7 @@ install_azure_devops_cli() {
     log_info "Installing Azure DevOps CLI extension..."
 
     # Install the Azure DevOps extension
-    if run_shared_az extension add --name azure-devops >/dev/null 2>&1; then
+    if run_shared_az_privileged extension add --name azure-devops >/dev/null 2>&1; then
         local version
         version="$(get_shared_extension_version)"
         sudo chmod -R a+rX "$SHARED_EXTENSION_DIR"

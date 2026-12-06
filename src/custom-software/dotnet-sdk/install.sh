@@ -145,6 +145,18 @@ install_dotnet_sdk() {
     # Install Microsoft packages configuration
     sudo dpkg -i "$packages_file"
     rm -rf "$temp_dir"
+
+    # On Ubuntu 24.04+, pin dotnet packages away from packages.microsoft.com
+    # to prevent dependency conflicts between Ubuntu's native .NET feed and PMC
+    # (while still allowing powershell and other Microsoft packages from PMC).
+    if [[ "$ubuntu_version" == "24.04" || "${ubuntu_version%%.*}" -ge 24 ]]; then
+        log_info "Configuring APT preferences to prevent .NET feed conflicts on Ubuntu $ubuntu_version..."
+        sudo tee /etc/apt/preferences.d/99-dotnet-ubuntu.pref > /dev/null << 'EOF'
+Package: dotnet* aspnetcore* netstandard*
+Pin: origin "packages.microsoft.com"
+Pin-Priority: -10
+EOF
+    fi
     
     # Update package list
     log_info "Updating package lists..."

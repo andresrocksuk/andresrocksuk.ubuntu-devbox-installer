@@ -4,6 +4,9 @@
 
 .github/*
 !.github/copilot-instructions.md
-!.github/docs
+!.github/workflows
+!.github/workflows/**
+.github/docs/
+.github/docs/**
 
 src/install.yaml

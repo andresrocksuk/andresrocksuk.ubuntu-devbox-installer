@@ -318,7 +318,8 @@ if [ -x "'$HOMEBREW_PREFIX'/bin/brew" ] && [ -d "'$HOMEBREW_PREFIX'" ]; then
     
     # Create alias to run brew commands as the linuxbrew user
     alias brew="sudo -H -i -u '$LINUXBREW_USER' '$HOMEBREW_PREFIX'/bin/brew"
-fi'        update_skeleton_files "$homebrew_config" "Homebrew multi-user environment setup"
+fi'
+        update_skeleton_files "$homebrew_config" "Homebrew multi-user environment setup"
         log_info "Updated skeleton files using environment setup utility"
     else
         # Fallback method - only update bash/profile files

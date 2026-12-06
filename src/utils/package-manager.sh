@@ -502,15 +502,48 @@ install_powershell_module() {
         return 0
     fi
     
-    # Install module
-    local install_cmd
-    if [ "$version" != "latest" ]; then
-        install_cmd="pwsh -Command \"Install-Module -Name '$module' -RequiredVersion '$version' -Force -AllowClobber -Scope AllUsers\""
-    else
-        install_cmd="pwsh -Command \"Install-Module -Name '$module' -Force -AllowClobber -Scope AllUsers\""
+    # Validate module name and version to prevent command injection
+    if [[ ! "$module" =~ ^[a-zA-Z0-9._-]+$ ]]; then
+        log_install_failure "$module" "Invalid PowerShell module name"
+        return 1
     fi
-    
-    if log_command "$install_cmd"; then
+    if [ "$version" != "latest" ] && [[ ! "$version" =~ ^[a-zA-Z0-9._-]+$ ]]; then
+        log_install_failure "$module" "Invalid PowerShell module version: $version"
+        return 1
+    fi
+
+    # Install module safely via environment variables (no eval / string interpolation)
+    local pwsh_script='
+        $ErrorActionPreference = "Stop"
+        if (-not (Get-PackageProvider -Name NuGet -ListAvailable -ErrorAction SilentlyContinue)) {
+            Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Force | Out-Null
+        }
+        Set-PSRepository -Name PSGallery -InstallationPolicy Trusted -ErrorAction SilentlyContinue
+        $params = @{
+            Name         = $env:DEVBOX_PWSH_MODULE
+            Force        = $true
+            AllowClobber = $true
+            Scope        = "AllUsers"
+        }
+        if ($env:DEVBOX_PWSH_VERSION -and $env:DEVBOX_PWSH_VERSION -ne "latest") {
+            $params["RequiredVersion"] = $env:DEVBOX_PWSH_VERSION
+        }
+        Install-Module @params
+    '
+
+    local install_rc=0
+    if [ "$EUID" -eq 0 ]; then
+        DEVBOX_PWSH_MODULE="$module" DEVBOX_PWSH_VERSION="$version" \
+            pwsh -NoProfile -NonInteractive -Command "$pwsh_script" >> "$LOG_FILE" 2>&1 || install_rc=$?
+    elif sudo -n true 2>/dev/null; then
+        sudo env DEVBOX_PWSH_MODULE="$module" DEVBOX_PWSH_VERSION="$version" \
+            pwsh -NoProfile -NonInteractive -Command "$pwsh_script" >> "$LOG_FILE" 2>&1 || install_rc=$?
+    else
+        DEVBOX_PWSH_MODULE="$module" DEVBOX_PWSH_VERSION="$version" \
+            pwsh -NoProfile -NonInteractive -Command "$pwsh_script" >> "$LOG_FILE" 2>&1 || install_rc=$?
+    fi
+
+    if [ "$install_rc" -eq 0 ]; then
         log_install_success "$module"
         return 0
     else

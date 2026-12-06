@@ -1,0 +1,62 @@
+name: Container Installation Test
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: "Configuration profile to test inside the container"
+        required: false
+        default: "full-install.yaml"
+        type: choice
+        options:
+          - full-install.yaml
+          - minimal-install.yaml
+          - docker-in-docker-install.yaml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: container-install-test-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  container-installation-test:
+    name: Container Installation Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Ubuntu 24.04 container and install DevBox tooling
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Containerfile
+          load: true
+          push: false
+          tags: ubuntu-devbox-installer:ci-test
+          build-args: |
+            INSTALL_CONFIG=${{ inputs.profile || 'full-install.yaml' }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Run container and echo all installed tooling versions
+        env:
+          INSTALL_PROFILE: ${{ inputs.profile || 'full-install.yaml' }}
+        run: |
+          docker run --rm \
+            -e SKIP_DOCKER_AUTOSTART=1 \
+            ubuntu-devbox-installer:ci-test \
+            /opt/ubuntu-devbox-installer/src/tests/verify-container-versions.sh "${INSTALL_PROFILE}"

@@ -33,9 +33,17 @@ configure_zsh_default() {
     fi
     
     # Set zsh as default shell for current user
-    if [ "$SHELL" != "$(which zsh)" ]; then
+    local zsh_path
+    zsh_path="$(command -v zsh)"
+    if [ "$SHELL" != "$zsh_path" ]; then
         log_info "Setting zsh as default shell for current user..."
-        chsh -s $(which zsh)
+        if [ "$EUID" -eq 0 ]; then
+            chsh -s "$zsh_path"
+        elif sudo -n true 2>/dev/null; then
+            sudo chsh -s "$zsh_path" "$(id -un)"
+        else
+            chsh -s "$zsh_path"
+        fi
         log_info "Default shell changed to zsh for current user. Please restart your session."
     else
         log_info "zsh is already the default shell for current user"

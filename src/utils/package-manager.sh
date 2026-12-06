@@ -526,8 +526,16 @@ install_powershell_module() {
             if ($env:DEVBOX_PWSH_VERSION -and $env:DEVBOX_PWSH_VERSION -ne "latest") {
                 $resourceParams["Version"] = "[$($env:DEVBOX_PWSH_VERSION)]"
             }
-            Install-PSResource @resourceParams
-            return
+            for ($attempt = 1; $attempt -le 3; $attempt++) {
+                try {
+                    Install-PSResource @resourceParams
+                    return
+                } catch {
+                    if ($attempt -eq 3) { throw }
+                    Write-Warning "PowerShell Gallery install attempt $attempt for $($env:DEVBOX_PWSH_MODULE) failed: $($_.Exception.Message)"
+                    Start-Sleep -Seconds (5 * $attempt)
+                }
+            }
         }
         if (-not (Get-PackageProvider -Name NuGet -ListAvailable -ErrorAction SilentlyContinue)) {
             Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Force | Out-Null

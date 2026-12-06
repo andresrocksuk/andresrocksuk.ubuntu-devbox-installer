@@ -193,6 +193,13 @@ function Get-WSLStatus {
     }
 }
 
+# Windows PowerShell treats redirected native stderr as PowerShell errors.
+# Keep diagnostics available and let callers decide success from LASTEXITCODE.
+function Invoke-WSLWithDiagnostics {
+    $ErrorActionPreference = "Continue"
+    & wsl.exe @args 2>&1
+}
+
 # Function to get installed distributions
 function Get-WSLDistributions {
     try {
@@ -437,7 +444,7 @@ function New-WSLUser {
         # Create the user with home directory, UID 1000, and default group
         # Use system default shell (zsh) by not specifying -s parameter
         Write-Info "Creating user '$Username' with UID 1000 and default shell..."
-        $createUserResult = wsl --distribution $Distribution --user root -- sudo useradd -m -u 1000 "$Username" 2>&1
+        $createUserResult = Invoke-WSLWithDiagnostics --distribution $Distribution --user root -- sudo useradd -m -u 1000 "$Username"
         if ($LASTEXITCODE -ne 0) {
             # Check if user already exists
             $userExists = wsl --distribution $Distribution -u root -- id "$Username" 2>$null
@@ -467,7 +474,7 @@ function New-WSLUser {
         # Set password for the user
         Write-Info "Setting password for user '$Username'..."
         $passwordCommand = "echo '${Username}:${Password}' | sudo chpasswd"
-        $setPasswordResult = wsl --distribution $Distribution --user root -- bash -c $passwordCommand 2>&1
+        $setPasswordResult = Invoke-WSLWithDiagnostics --distribution $Distribution --user root -- bash -c $passwordCommand
         if ($LASTEXITCODE -ne 0) {
             Write-ErrorMessage "Failed to set password for user '$Username': $setPasswordResult"
             return $false
@@ -477,7 +484,7 @@ function New-WSLUser {
         
         # Add user to sudo group
         Write-Info "Adding user '$Username' to sudo group..."
-        $addSudoResult = wsl --distribution $Distribution --user root -- sudo usermod -aG sudo "$Username" 2>&1
+        $addSudoResult = Invoke-WSLWithDiagnostics --distribution $Distribution --user root -- sudo usermod -aG sudo "$Username"
         if ($LASTEXITCODE -ne 0) {
             Write-ErrorMessage "Failed to add user '$Username' to sudo group: $addSudoResult"
             return $false
@@ -490,7 +497,7 @@ function New-WSLUser {
         $currentShell = wsl --distribution $Distribution --user root -- getent passwd "$Username" 2>$null | ForEach-Object { $_.Split(':')[6] }
         if ($currentShell -ne "/usr/bin/zsh") {
             Write-Info "Current shell is '$currentShell', changing to zsh..."
-            $setShellResult = wsl --distribution $Distribution --user root -- sudo chsh -s /usr/bin/zsh "$Username" 2>&1
+            $setShellResult = Invoke-WSLWithDiagnostics --distribution $Distribution --user root -- sudo chsh -s /usr/bin/zsh "$Username"
             if ($LASTEXITCODE -ne 0) {
                 Write-Warning "Failed to set shell to zsh for user '$Username': $setShellResult"
                 Write-Info "User can manually change shell later with: chsh -s /usr/bin/zsh"
@@ -532,7 +539,7 @@ else
 fi
 "@
 
-        $setDefaultResult = wsl --distribution $Distribution --user root -- bash -c $bashScript 2>&1
+        $setDefaultResult = Invoke-WSLWithDiagnostics --distribution $Distribution --user root -- bash -c $bashScript
         if ($LASTEXITCODE -ne 0) {
             Write-ErrorMessage "Failed to configure /etc/wsl.conf: $setDefaultResult"
             return $false
@@ -542,7 +549,7 @@ fi
         
         # Also set using wsl --user command for immediate effect
         Write-Info "Setting default user for immediate effect..."
-        wsl --distribution $Distribution --user "$Username" -- echo "Default user set: $Username" 2>&1
+        Invoke-WSLWithDiagnostics --distribution $Distribution --user "$Username" -- echo "Default user set: $Username"
         wsl --manage $Distribution --set-default-user $Username 2>$null | Out-Null
 
         if ($LASTEXITCODE -eq 0) {
@@ -578,7 +585,7 @@ function Start-WSLInstallation {
         # Terminate WSL distribution to ensure clean state
         Write-Info "Ensuring WSL distribution is in clean state..."
         try {
-            $terminateResult = wsl --terminate $Distribution 2>&1
+            $terminateResult = Invoke-WSLWithDiagnostics --terminate $Distribution
             if ($LASTEXITCODE -eq 0) {
                 Write-Success "WSL distribution terminated successfully"
             } else {
@@ -901,7 +908,7 @@ function Start-WSLInstallation {
                 # Terminate WSL distribution to ensure configuration changes take effect
                 Write-Info "Terminating WSL distribution to apply configuration changes..."
                 try {
-                    $terminateResult = wsl --terminate $Distribution 2>&1
+                    $terminateResult = Invoke-WSLWithDiagnostics --terminate $Distribution
                     if ($LASTEXITCODE -eq 0) {
                         Write-Success "WSL distribution terminated successfully"
                         Write-Info "Configuration changes will be applied on next startup"
@@ -948,7 +955,7 @@ function Start-WSLInstallation {
                     # Terminate WSL distribution to ensure configuration changes take effect
                     Write-Info "Terminating WSL distribution to apply configuration changes..."
                     try {
-                        $terminateResult = wsl --terminate $Distribution 2>&1
+                        $terminateResult = Invoke-WSLWithDiagnostics --terminate $Distribution
                         if ($LASTEXITCODE -eq 0) {
                             Write-Success "WSL distribution terminated successfully"
                             Write-Info "Configuration changes will be applied on next startup"

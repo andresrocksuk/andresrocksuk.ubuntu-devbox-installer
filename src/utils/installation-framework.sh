@@ -53,8 +53,8 @@ initialize_script() {
     
     # Set up script directory paths
     export INSTALL_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[1]}")" && pwd)"
-    export INSTALL_UTILS_DIR="$(cd "$INSTALL_SCRIPT_DIR/../../utils" && pwd)"
-    export INSTALL_ROOT_DIR="$(cd "$INSTALL_SCRIPT_DIR/../.." && pwd)"
+    export INSTALL_UTILS_DIR="$FRAMEWORK_SCRIPT_DIR"
+    export INSTALL_ROOT_DIR="$(cd "$FRAMEWORK_SCRIPT_DIR/.." && pwd)"
     
     # Source additional utilities if available
     if [ -f "$INSTALL_UTILS_DIR/shell-config.sh" ]; then
@@ -417,7 +417,7 @@ setup_fallback_logging() {
 handle_standalone_execution() {
     local script_name="$1"
     
-    if [ "${BASH_SOURCE[1]}" = "${1:-${0}}" ]; then
+    if [ "${BASH_SOURCE[1]}" = "${0}" ]; then
         log_info "Running $script_name installation script in standalone mode"
         setup_fallback_logging
         return 0  # Is standalone

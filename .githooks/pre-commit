@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+
+# Pre-commit guard: prevent private review/audit reports under .github/docs/
+# from ever being committed or pushed to the public repository (even via git add -f).
+
+set -euo pipefail
+
+staged_private_docs=$(git diff --cached --name-only --diff-filter=ACM -- .github/docs || true)
+
+if [ -n "$staged_private_docs" ]; then
+    echo "❌ COMMIT BLOCKED: Private files under .github/docs/ cannot be committed." >&2
+    echo "" >&2
+    echo "The following staged files are restricted to local review only:" >&2
+    while IFS= read -r path; do
+        echo "  - $path" >&2
+    done <<< "$staged_private_docs"
+    echo "" >&2
+    echo "To unstage while keeping the files locally, run:" >&2
+    echo "  git reset HEAD -- .github/docs" >&2
+    exit 1
+fi
+
+exit 0

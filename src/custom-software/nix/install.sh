@@ -472,12 +472,22 @@ configure_nix_experimental_features() {
     log_info "Adding experimental features to $nix_conf_file"
     echo "# Enable experimental features for flakes and new nix commands" >> "$nix_conf_file"
     echo "experimental-features = nix-command flakes" >> "$nix_conf_file"
-    
+
+    # In container environments without user namespaces, disable Nix sandbox
+    local is_container=false
+    if [ -f /.dockerenv ] || [ -f /run/.containerenv ] || [ -n "${container:-}" ]; then
+        is_container=true
+        if ! grep -q "^sandbox\s*=" "$nix_conf_file" 2>/dev/null; then
+            echo "sandbox = false" >> "$nix_conf_file"
+            log_info "Disabled Nix sandbox in $nix_conf_file for container environment"
+        fi
+    fi
+
     # Also try to configure system-wide if we have sudo access
     if sudo -n true 2>/dev/null; then
         local system_nix_conf="/etc/nix/nix.conf"
         sudo mkdir -p "$(dirname "$system_nix_conf")"
-        
+
         if [ ! -f "$system_nix_conf" ] || ! sudo grep -q "experimental-features.*nix-command.*flakes" "$system_nix_conf"; then
             log_info "Adding experimental features to system-wide configuration"
             echo "# Enable experimental features for flakes and new nix commands" | sudo tee -a "$system_nix_conf" > /dev/null
@@ -485,6 +495,11 @@ configure_nix_experimental_features() {
             log_success "Configured system-wide experimental features"
         else
             log_info "System-wide experimental features already configured"
+        fi
+
+        if [ "$is_container" = "true" ] && ! sudo grep -q "^sandbox\s*=" "$system_nix_conf" 2>/dev/null; then
+            echo "sandbox = false" | sudo tee -a "$system_nix_conf" > /dev/null
+            log_info "Disabled Nix sandbox in $system_nix_conf for container environment"
         fi
     else
         log_warn "Cannot configure system-wide experimental features (no sudo access)"

@@ -24,7 +24,7 @@ trap cleanup EXIT
 mkdir -p "$FAKE_BIN_DIR" "$FAKE_USR_BIN_DIR" "$FAKE_LOCAL_BIN_DIR" "$(dirname "$FAKE_PROFILE_PATH")" "$(dirname "$FAKE_ENV_PATH")" "$FAKE_HOME"
 
 cat > "$FAKE_BIN_DIR/sudo" << 'EOF'
-#!/bin/bash
+#!/usr/bin/env bash
 set -euo pipefail
 
 if [ "$#" -gt 0 ] && [ "$1" = "-n" ]; then
@@ -36,7 +36,7 @@ EOF
 chmod +x "$FAKE_BIN_DIR/sudo"
 
 cat > "$FAKE_USR_BIN_DIR/az" << 'EOF'
-#!/bin/bash
+#!/usr/bin/env bash
 set -euo pipefail
 
 extension_dir="${AZURE_EXTENSION_DIR:-$HOME/.azure/cliextensions}"
@@ -84,6 +84,7 @@ esac
 EOF
 chmod +x "$FAKE_USR_BIN_DIR/az"
 
+LOG_DIR="$TEMP_DIR/logs" \
 PATH="$FAKE_LOCAL_BIN_DIR:$FAKE_BIN_DIR:$FAKE_USR_BIN_DIR:$PATH" \
 HOME="$FAKE_HOME" \
 AZURE_DEVOPS_NATIVE_AZ_PATH="$FAKE_USR_BIN_DIR/az" \
@@ -113,7 +114,7 @@ if ! grep -q 'AZURE_EXTENSION_DIR=' "$FAKE_ENV_PATH"; then
     exit 1
 fi
 
-extension_version=$(PATH="$FAKE_LOCAL_BIN_DIR:$FAKE_BIN_DIR:$FAKE_USR_BIN_DIR:$PATH" HOME="$FAKE_HOME" az extension show --name azure-devops --query version -o tsv)
+extension_version=$(env -u AZURE_EXTENSION_DIR PATH="$FAKE_LOCAL_BIN_DIR:$FAKE_BIN_DIR:$FAKE_USR_BIN_DIR:$PATH" HOME="$FAKE_HOME" bash "$FAKE_LOCAL_BIN_DIR/az" extension show --name azure-devops --query version -o tsv)
 
 if [ "$extension_version" != "1.0.2" ]; then
     echo "❌ FAIL: Expected Azure DevOps extension version 1.0.2, got $extension_version"

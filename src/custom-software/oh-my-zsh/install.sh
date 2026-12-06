@@ -178,8 +178,19 @@ set_default_shell() {
         log_info "Added zsh to /etc/shells"
     fi
     
-    # Change default shell
-    if chsh -s "$(which zsh)"; then
+    # Change default shell (use sudo chsh when passwordless sudo is available to avoid PAM prompt hangs)
+    local zsh_path
+    zsh_path="$(command -v zsh)"
+    local chsh_ok=false
+    if [ "$EUID" -eq 0 ]; then
+        chsh -s "$zsh_path" && chsh_ok=true
+    elif sudo -n true 2>/dev/null; then
+        sudo chsh -s "$zsh_path" "$(id -un)" && chsh_ok=true
+    else
+        chsh -s "$zsh_path" && chsh_ok=true
+    fi
+
+    if [ "$chsh_ok" = "true" ]; then
         log_success "Default shell changed to zsh"
         log_info "Please restart your terminal or run 'exec zsh' to start using zsh"
     else

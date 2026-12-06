@@ -1,0 +1,80 @@
+name: Unit Tests
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: unit-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit-tests:
+    name: Unit Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify required CI tools (bash, yq, shellcheck)
+        run: |
+          bash --version
+          if ! command -v yq >/dev/null 2>&1; then
+            echo "yq not preinstalled; installing yq..."
+            curl -fsSL https://github.com/mikefarah/yq/releases/download/v4.44.3/yq_linux_amd64 -o /tmp/yq
+            chmod +x /tmp/yq
+            sudo mv /tmp/yq /usr/local/bin/yq
+          fi
+          yq --version
+
+      - name: Verify private .github/docs files are not committed
+        run: |
+          tracked="$(git ls-files .github/docs)"
+          if [ -n "$tracked" ]; then
+            echo "::error::Private files under .github/docs/ must not be committed to the repository:"
+            echo "$tracked"
+            exit 1
+          fi
+          echo "Verified: no files under .github/docs/ are tracked."
+
+      - name: Validate Bash script syntax across repository
+        run: |
+          bash -n install-remote.sh
+          bash -n .githooks/pre-commit
+          find aib -name "*.sh" -exec bash -n {} +
+          find src -name "*.sh" -exec bash -n {} +
+          find templates -name "*.sh" -exec bash -n {} +
+
+      - name: Validate YAML configuration profiles and workflows
+        run: |
+          yq eval '.' src/config-profiles/*.yaml > /dev/null
+          yq eval '.' examples/*.yaml > /dev/null
+          yq eval '.' Taskfile.yml > /dev/null
+          yq eval '.' .github/workflows/*.yml > /dev/null
+
+      - name: Run installation framework unit tests
+        run: bash src/tests/test-framework.sh
+
+      - name: Run security helper and input validation unit tests
+        run: bash src/tests/test-security.sh
+
+      - name: Run Azure DevOps CLI shared extension unit tests
+        run: bash src/tests/test-azure-devops-cli.sh
+
+      - name: Run Taskfile CLI unit and sandbox tests
+        run: bash src/tests/test-taskfile-installation.sh
+
+      - name: Verify tests did not leave tracked files modified
+        run: |
+          git status --short
+          git diff --exit-code

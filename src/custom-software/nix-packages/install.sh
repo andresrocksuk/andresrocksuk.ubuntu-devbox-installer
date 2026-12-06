@@ -92,17 +92,22 @@ show_nix_packages_usage_info() {
 
 # Function to check if Nix is available
 check_nix_available() {
-    if ! command -v nix >/dev/null 2>&1; then
-        log_warn "Nix is not installed or not available in PATH"
-        log_info "This is expected when running nix_packages section independently"
-        return 1
-    fi
-    
-    # Source Nix environment if needed
+    export USER="${USER:-$(id -un)}"
+
+    # Source Nix environment before checking PATH
     if [ -f "$HOME/.nix-profile/etc/profile.d/nix.sh" ]; then
         source "$HOME/.nix-profile/etc/profile.d/nix.sh"
     elif [ -f "/nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh" ]; then
         source "/nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh"
+    fi
+    if [ -d "$HOME/.nix-profile/bin" ]; then
+        export PATH="$HOME/.nix-profile/bin:$PATH"
+    fi
+
+    if ! command -v nix >/dev/null 2>&1; then
+        log_warn "Nix is not installed or not available in PATH"
+        log_info "This is expected when running nix_packages section independently"
+        return 1
     fi
     
     return 0
@@ -216,9 +221,9 @@ install_local_flake() {
     # Install packages
     local install_result=0
     if sudo -n true 2>/dev/null; then
-        # Try to install with sudo for system-wide availability with timeout
+        # Try to install with sudo for system-wide availability with generous timeout
         log_info "Attempting system-wide installation..."
-        if run_with_timeout 30 sudo nix --extra-experimental-features "nix-command flakes" profile install . --priority 5 2>/dev/null; then
+        if run_with_timeout 300 sudo nix --extra-experimental-features "nix-command flakes" profile install . --priority 5 2>/dev/null; then
             log_success "Local flake packages installed system-wide successfully"
         else
             log_warn "System-wide installation failed or timed out, trying user installation..."
@@ -611,8 +616,8 @@ install_nix_packages() {
         log_success "Nix is already available"
     fi
     
-    # Setup sudo access if possible
-    setup_sudo_nix_access
+    # Setup sudo access if possible (non-fatal for single-user Nix installs)
+    setup_sudo_nix_access || true
     
     # Read and process configuration
     if ! read_nix_config; then

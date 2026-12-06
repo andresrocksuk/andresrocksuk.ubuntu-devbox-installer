@@ -1,0 +1,6 @@
+.git
+.githooks
+.github/docs
+**/logs/**
+**/temp/**
+src/install.yaml

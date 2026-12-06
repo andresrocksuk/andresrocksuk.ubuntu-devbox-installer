@@ -678,6 +678,18 @@ install_nix_packages() {
     
     log_info "Found $nix_packages Nix package configuration(s)"
     
+    # Ensure USER is set (required by ~/.nix-profile/etc/profile.d/nix.sh) and
+    # source existing Nix profile before checking availability.
+    export USER="${USER:-$(id -un)}"
+    if [ -f "$HOME/.nix-profile/etc/profile.d/nix.sh" ]; then
+        source "$HOME/.nix-profile/etc/profile.d/nix.sh"
+    elif [ -f "/nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh" ]; then
+        source "/nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh"
+    fi
+    if [ -d "$HOME/.nix-profile/bin" ]; then
+        export PATH="$HOME/.nix-profile/bin:$PATH"
+    fi
+
     # Check if Nix is available, and install it if needed
     if ! command_exists "nix"; then
         log_warn "Nix is not available. Installing Nix first..."
@@ -695,6 +707,9 @@ install_nix_packages() {
                     source "$HOME/.nix-profile/etc/profile.d/nix.sh"
                 elif [ -f "/nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh" ]; then
                     source "/nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh"
+                fi
+                if [ -d "$HOME/.nix-profile/bin" ]; then
+                    export PATH="$HOME/.nix-profile/bin:$PATH"
                 fi
                 
                 # Verify Nix is now available

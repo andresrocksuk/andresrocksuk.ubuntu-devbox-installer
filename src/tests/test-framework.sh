@@ -8,6 +8,14 @@ set -e
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 UTILS_DIR="$(cd "$SCRIPT_DIR/../utils" && pwd)"
 
+# Isolate test logs in a temporary directory so tests do not dirty src/logs
+TEST_LOG_DIR="$(mktemp -d)"
+export LOG_DIR="$TEST_LOG_DIR"
+cleanup_test_logs() {
+    rm -rf "$TEST_LOG_DIR"
+}
+trap cleanup_test_logs EXIT
+
 # Source the framework
 source "$UTILS_DIR/installation-framework.sh"
 source "$UTILS_DIR/security-helpers.sh"
@@ -27,11 +35,11 @@ run_test() {
     if $test_function; then
         echo "✅ PASS: $test_name"
         TEST_RESULTS+=("✅ $test_name")
-        ((TESTS_PASSED++))
+        TESTS_PASSED=$((TESTS_PASSED + 1))
     else
         echo "❌ FAIL: $test_name"
         TEST_RESULTS+=("❌ $test_name")
-        ((TESTS_FAILED++))
+        TESTS_FAILED=$((TESTS_FAILED + 1))
     fi
     echo ""
 }
@@ -105,13 +113,17 @@ test_sanitize_input() {
     result=$(sanitize_input "$input")
     
     if [ "$result" = "$expected" ]; then
-        # Test with dangerous characters
-        local dangerous_input="test; rm -rf /"
+        # Test with dangerous shell metacharacters
+        local dangerous_input="test; rm -rf / && \$(whoami)"
         local safe_result
         safe_result=$(sanitize_input "$dangerous_input")
         
-        # Should remove dangerous characters
-        if [ "$safe_result" = "test" ]; then
+        # Dangerous metacharacters (; & $ ( ) space) must be stripped
+        if [[ "$safe_result" != *";"* ]] && \
+           [[ "$safe_result" != *"&"* ]] && \
+           [[ "$safe_result" != *'$'* ]] && \
+           [[ "$safe_result" != *" "* ]] && \
+           [ "$safe_result" = "testrm-rf/whoami" ]; then
             return 0
         fi
     fi
@@ -145,13 +157,19 @@ test_get_system_architecture() {
 
 # Test security helpers
 test_validate_and_sanitize_url() {
-    # Valid URL
-    local result
+    # Valid URLs (including versions containing "10." in path, e.g. Terraform/OpenTofu 1.10.x)
+    local result result_v10
     result=$(validate_and_sanitize_url "https://github.com/test/repo" 2>/dev/null)
-    
-    if [ "$result" = "https://github.com/test/repo" ]; then
-        # Invalid URL should fail
-        if ! validate_and_sanitize_url "javascript:alert('xss')" >/dev/null 2>&1; then
+    result_v10=$(validate_and_sanitize_url "https://releases.hashicorp.com/terraform/1.10.5/terraform_1.10.5_linux_amd64.zip" 2>/dev/null)
+
+    if [ "$result" = "https://github.com/test/repo" ] && \
+       [ "$result_v10" = "https://releases.hashicorp.com/terraform/1.10.5/terraform_1.10.5_linux_amd64.zip" ]; then
+        # Invalid, SSRF, and injection URLs should fail
+        if ! validate_and_sanitize_url "javascript:alert('xss')" >/dev/null 2>&1 && \
+           ! validate_and_sanitize_url "http://10.0.0.1/internal" >/dev/null 2>&1 && \
+           ! validate_and_sanitize_url "http://127.0.0.1/admin" >/dev/null 2>&1 && \
+           ! validate_and_sanitize_url "http://169.254.169.254/latest/meta-data/" >/dev/null 2>&1 && \
+           ! validate_and_sanitize_url "https://example.com/\$(whoami)" >/dev/null 2>&1; then
             return 0
         fi
     fi

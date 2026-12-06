@@ -112,7 +112,7 @@ configurations: # Post-install configuration steps
 
 **IMPORTANT:** When implementing new features:
 
-1. Create implementation plan in `.github/docs/` with date and feature name
+1. Create implementation plan / audit reports in `.github/docs/` with date and feature name (**local-only for private review** — `.github/docs/` is gitignored and MUST NEVER be staged, force-added, or committed to the public repository)
 2. Break down into task groups with checkboxes for progress tracking
 3. Follow logical task sequence respecting dependencies
 4. Update `changelog.md` upon completion with summary of changes having executive summary and technical summary

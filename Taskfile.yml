@@ -14,6 +14,9 @@ tasks:
     desc: Validate bash script syntax across the codebase
     cmds:
       - echo "Checking bash scripts syntax..."
+      - bash -n install-remote.sh
+      - bash -n .githooks/pre-commit
+      - find aib -name "*.sh" -exec bash -n {} +
       - find src -name "*.sh" -exec bash -n {} +
       - find templates -name "*.sh" -exec bash -n {} +
       - echo "All bash scripts passed syntax validation."
@@ -24,7 +27,18 @@ tasks:
       - echo "Validating YAML configuration files..."
       - yq eval '.' src/config-profiles/*.yaml > /dev/null
       - yq eval '.' examples/*.yaml > /dev/null
+      - yq eval '.' Taskfile.yml > /dev/null
       - echo "All YAML configuration files are valid."
+
+  test:framework:
+    desc: Run installation framework and helper unit tests
+    cmds:
+      - bash src/tests/test-framework.sh
+
+  test:azure-devops-cli:
+    desc: Run Azure DevOps CLI shared extension unit test
+    cmds:
+      - bash src/tests/test-azure-devops-cli.sh
 
   test:taskfile:
     desc: Run dedicated Taskfile CLI integration test
@@ -41,14 +55,55 @@ tasks:
     cmds:
       - bash src/tests/test-basic-functionality.sh
 
-  test:
-    desc: Run primary test suite (basic, security, and taskfile tests)
+  hooks:install:
+    desc: Configure Git to use repository pre-commit hooks (.githooks)
+    cmds:
+      - git config core.hooksPath .githooks
+      - chmod +x .githooks/pre-commit
+      - echo "Git hooks configured (core.hooksPath=.githooks)."
+
+  check:private-docs:
+    desc: Ensure private .github/docs reports are not tracked in Git
+    cmds:
+      - |
+        tracked="$(git ls-files .github/docs)"
+        if [ -n "$tracked" ]; then
+          echo "❌ Private files under .github/docs/ are tracked in Git:"
+          echo "$tracked"
+          exit 1
+        fi
+        echo "No private .github/docs/ files are tracked in Git."
+
+  test:unit:
+    desc: Run deterministic unit tests (lint, yaml, private-docs, framework, security, azure-devops-cli)
     cmds:
       - task: lint
       - task: validate:yaml
+      - task: check:private-docs
+      - task: test:framework
       - task: test:security
+      - task: test:azure-devops-cli
+
+  test:
+    desc: Run primary test suite (unit tests and taskfile test)
+    cmds:
+      - task: test:unit
       - task: test:taskfile
-      - task: test:basic
+
+  container:test:
+    desc: Build Containerfile and verify installed tool versions (auto-detects podman or docker)
+    cmds:
+      - bash src/tests/run-container-test.sh --profile "{{.PROFILE | default \"full-install.yaml\"}}" --engine "{{.ENGINE | default \"auto\"}}"
+
+  container:test:podman:
+    desc: Build Containerfile and verify installed tool versions explicitly with Podman
+    cmds:
+      - bash src/tests/run-container-test.sh --engine podman --profile "{{.PROFILE | default \"full-install.yaml\"}}"
+
+  container:test:minimal:
+    desc: Fast local container smoke test using minimal-install.yaml (auto-detects podman or docker)
+    cmds:
+      - bash src/tests/run-container-test.sh --profile minimal-install.yaml --engine "{{.ENGINE | default \"auto\"}}"
 
   dry-run:
     desc: Run installer in dry-run mode

@@ -515,6 +515,20 @@ install_powershell_module() {
     # Install module safely via environment variables (no eval / string interpolation)
     local pwsh_script='
         $ErrorActionPreference = "Stop"
+        if (Get-Command Install-PSResource -ErrorAction SilentlyContinue) {
+            $resourceParams = @{
+                Name            = $env:DEVBOX_PWSH_MODULE
+                Repository      = "PSGallery"
+                Scope           = "AllUsers"
+                TrustRepository = $true
+                Reinstall       = $true
+            }
+            if ($env:DEVBOX_PWSH_VERSION -and $env:DEVBOX_PWSH_VERSION -ne "latest") {
+                $resourceParams["Version"] = "[$($env:DEVBOX_PWSH_VERSION)]"
+            }
+            Install-PSResource @resourceParams
+            return
+        }
         if (-not (Get-PackageProvider -Name NuGet -ListAvailable -ErrorAction SilentlyContinue)) {
             Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Force | Out-Null
         }

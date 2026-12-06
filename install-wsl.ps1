@@ -13,7 +13,7 @@ param(
             throw "Installation path does not exist: $_"
         }
     })]
-    [string]$InstallPath = (Join-Path $PSScriptRoot "src"),
+    [string]$InstallPath,
     [ValidateScript({
         foreach ($section in $_) {
             if ($section -notmatch '^[a-zA-Z_]+$') {
@@ -123,6 +123,11 @@ param(
 
 # Set error action preference
 $ErrorActionPreference = "Stop"
+
+# Windows PowerShell 5.1 can bind parameter defaults before PSScriptRoot is set.
+if (-not $PSBoundParameters.ContainsKey("InstallPath")) {
+    $InstallPath = Join-Path $PSScriptRoot "src"
+}
 
 # Global variables for spinner clearing
 $script:ClearSpinnerLine = "`r" + (" " * 80) + "`r"

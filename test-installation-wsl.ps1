@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [string]$Distribution = "Ubuntu-24.04",
     [ValidateSet("basic", "security", "support-url", "installation", "nix", "all")]

@@ -30,15 +30,15 @@ TEMP_DIR="$1"
 log_info "Starting cleanup operation..."
 log_info "Target directory: $TEMP_DIR"
 
-# Validate temp directory exists and is in /tmp
+# Validate that the staging directory exists
 if [ ! -d "$TEMP_DIR" ]; then
     log_info "Temp directory does not exist (already cleaned up?): $TEMP_DIR"
     exit 0
 fi
 
-# Safety check - ensure we're only deleting from /tmp
-if [[ ! "$TEMP_DIR" =~ ^/tmp/wsl-install- ]]; then
-    log_error "Safety check failed: Directory is not in expected /tmp/wsl-install- pattern"
+# Accept staging paths from current and previous installer versions.
+if [[ ! "$TEMP_DIR" =~ ^/(var/)?tmp/wsl-install-[[:alnum:]_-]+$ ]]; then
+    log_error "Safety check failed: Directory is outside the expected installer staging paths"
     log_error "Refusing to delete: $TEMP_DIR"
     exit 1
 fi

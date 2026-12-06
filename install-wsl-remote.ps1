@@ -1,4 +1,4 @@
-# WSL Ubuntu DevBox Remote Installer
+﻿# WSL Ubuntu DevBox Remote Installer
 
 param(
     [switch]$ResetWSL,

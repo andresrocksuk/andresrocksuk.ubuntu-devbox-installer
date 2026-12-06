@@ -198,7 +198,8 @@ function Get-WSLDistributions {
     try {
         $distributions = wsl --list --verbose 2>$null
         if ($LASTEXITCODE -eq 0) {
-            return $distributions
+            # Windows PowerShell may decode WSL's UTF-16 output with embedded NULs.
+            return ($distributions -replace "`0", "")
         }
     }
     catch {

@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [switch]$AutoInstall,
     [switch]$Force,
@@ -214,7 +214,7 @@ function Remove-WSLDistribution {
     
     foreach ($line in $distributions) {
         # Use .NET String.Contains with culture-invariant comparison
-        if ($line.Contains($DistributionName, [System.StringComparison]::InvariantCultureIgnoreCase)) {
+        if ($line.IndexOf($DistributionName, [System.StringComparison]::InvariantCultureIgnoreCase) -ge 0) {
             $found = $true
             break
         }
@@ -666,7 +666,8 @@ function Start-WSLInstallation {
             Write-Info "Mode: Copy to temp for better performance"
             
             # Define temp directory path in WSL
-            $wslTempDir = "/tmp/wsl-install-$runId"
+            # Ubuntu can clear /tmp while systemd is starting after WSL termination.
+            $wslTempDir = "/var/tmp/wsl-install-$runId"
             
             Write-Info "Copying installation files to WSL temp directory for better performance..."
             Write-Info "Source: $wslSourcePath"
@@ -680,6 +681,7 @@ function Start-WSLInstallation {
             $copyResult = wsl --distribution $Distribution --user root -- bash "$copyScriptPath" "$wslSourcePath" "$wslTempDir"
             
             if ($LASTEXITCODE -ne 0) {
+                $copyResult | ForEach-Object { Write-Info $_ }
                 Write-ErrorMessage "Failed to copy files to WSL temp directory"
                 Write-ErrorMessage "Copy script exit code: $LASTEXITCODE"
                 return $false
@@ -1076,7 +1078,7 @@ function Main {
         $distributions = Get-WSLDistributions
         $distributionFound = $false
         foreach ($line in $distributions) {
-            if ($line.Contains($Distribution, [System.StringComparison]::InvariantCultureIgnoreCase)) {
+            if ($line.IndexOf($Distribution, [System.StringComparison]::InvariantCultureIgnoreCase) -ge 0) {
                 $distributionFound = $true
                 break
             }

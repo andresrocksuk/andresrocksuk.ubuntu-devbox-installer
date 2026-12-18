@@ -29,88 +29,126 @@ setup_noninteractive_apt() {
     export DEBIAN_PRIORITY=critical
 }
 
-# Internal helper: wait for apt/dpkg locks to be released before running apt commands.
-# Waits up to the specified timeout (default 120s), then force-kills holders as a last resort.
-_wait_for_apt_locks() {
-    local timeout="${1:-120}"
-    local lock_files=(/var/lib/dpkg/lock /var/lib/dpkg/lock-frontend /var/lib/apt/lists/lock /var/cache/apt/archives/lock)
-    local start_time
-    start_time=$(date +%s)
+# Default lock files monitored before apt/dpkg commands
+APT_LOCK_FILES=(
+    /var/lib/dpkg/lock
+    /var/lib/dpkg/lock-frontend
+    /var/lib/apt/lists/lock
+    /var/cache/apt/archives/lock
+)
 
-    # Quick check — if nothing is locked we return immediately
-    local any_locked=false
-    for lock_file in "${lock_files[@]}"; do
-        if sudo fuser "$lock_file" >/dev/null 2>&1; then
-            any_locked=true
-            break
+# Internal helper: print unique numeric PIDs holding any apt/dpkg lock file.
+_get_apt_lock_holders() {
+    local lock_file pids pid
+    local all_pids=()
+    for lock_file in "${APT_LOCK_FILES[@]}"; do
+        if pids=$(sudo fuser "$lock_file" 2>/dev/null) && [ -n "$pids" ]; then
+            for pid in $pids; do
+                if [[ "$pid" =~ ^[0-9]+$ ]]; then
+                    all_pids+=("$pid")
+                fi
+            done
         fi
     done
-    if [ "$any_locked" = false ]; then
+
+    if [ "${#all_pids[@]}" -eq 0 ]; then
+        return 1
+    fi
+
+    printf '%s\n' "${all_pids[@]}" | sort -u
+    return 0
+}
+
+# Internal helper: stop background systemd apt/unattended-upgrades units cleanly
+# so they do not respawn new apt-get processes during lock recovery.
+_stop_background_apt_services() {
+    if command -v systemctl >/dev/null 2>&1 && [ -d "${APT_SYSTEMD_RUN_DIR:-/run/systemd/system}" ]; then
+        sudo systemctl stop apt-daily.service apt-daily-upgrade.service unattended-upgrades.service >/dev/null 2>&1 || true
+    fi
+}
+
+# Internal helper: wait for apt/dpkg locks to be released before running apt commands.
+# Uses Bash's monotonic $SECONDS counter (immune to NTP/RTC wall-clock jumps) up to
+# the specified timeout (default 120s), then cleanly stops background apt services and
+# terminates remaining holders across all lock files before repairing dpkg state.
+_wait_for_apt_locks() {
+    local timeout="${1:-${APT_LOCK_WAIT_TIMEOUT:-120}}"
+    local poll_interval="${APT_LOCK_POLL_INTERVAL:-2}"
+    local deadline=$((SECONDS + timeout))
+
+    # Quick check — if nothing is locked we return immediately
+    if ! _get_apt_lock_holders >/dev/null 2>&1; then
         return 0
     fi
 
     log_info "Waiting for apt/dpkg lock(s) to be released (timeout: ${timeout}s)..."
 
     while :; do
-        any_locked=false
-        for lock_file in "${lock_files[@]}"; do
-            if sudo fuser "$lock_file" >/dev/null 2>&1; then
-                any_locked=true
-            fi
-        done
-        if [ "$any_locked" = false ]; then
+        if ! _get_apt_lock_holders >/dev/null 2>&1; then
             log_info "apt/dpkg locks released"
             return 0
         fi
 
-        local now
-        now=$(date +%s)
-        local elapsed=$((now - start_time))
-        if [ "$elapsed" -ge "$timeout" ]; then
+        if [ "$SECONDS" -ge "$deadline" ]; then
             log_warn "Timeout waiting for apt/dpkg lock(s) after ${timeout}s — force-releasing..."
-            for lock_file in "${lock_files[@]}"; do
-                if sudo fuser "$lock_file" >/dev/null 2>&1; then
-                    log_warn "Lock file: $lock_file"
-                    local pids
-                    pids=$(sudo fuser "$lock_file" 2>/dev/null || true)
-                    for pid in $pids; do
-                        log_warn "Killing process $pid holding $lock_file"
-                        sudo kill -9 "$pid" 2>/dev/null || true
+            _stop_background_apt_services
+
+            # Re-check across all lock files in up to 3 passes so child dpkg/apt-get
+            # processes on sibling lock files are also cleared before returning.
+            local pass holders pid
+            for pass in 1 2 3; do
+                if ! holders=$(_get_apt_lock_holders); then
+                    break
+                fi
+
+                for pid in $holders; do
+                    log_warn "Terminating process $pid holding apt/dpkg lock (pass $pass)"
+                    sudo kill -TERM "$pid" 2>/dev/null || true
+                done
+                sleep "$poll_interval"
+
+                if holders=$(_get_apt_lock_holders); then
+                    for pid in $holders; do
+                        log_warn "Force-killing process $pid holding apt/dpkg lock (pass $pass)"
+                        sudo kill -KILL "$pid" 2>/dev/null || true
                     done
-                    if [ -f "$lock_file" ]; then
-                        log_warn "Removing lock file: $lock_file"
-                        sudo rm -f "$lock_file"
-                    fi
+                    sleep 1
                 fi
             done
-            # Reconfigure dpkg in case it was interrupted
-            sudo dpkg --configure -a 2>/dev/null || true
+
+            # Reconfigure dpkg non-interactively in case an operation was interrupted
+            setup_noninteractive_apt
+            sudo -E dpkg --configure -a --force-confdef --force-confold 2>/dev/null || true
             return 0
         fi
-        sleep 2
+        sleep "$poll_interval"
     done
 }
 
 # Function to run apt-get update with proper settings
 safe_apt_update() {
+    local lock_timeout="${APT_LOCK_WAIT_TIMEOUT:-120}"
     setup_noninteractive_apt
-    _wait_for_apt_locks 120
-    sudo -E apt-get update -qq < /dev/null
+    _wait_for_apt_locks "$lock_timeout"
+    sudo -E apt-get -o "DPkg::Lock::Timeout=${lock_timeout}" update -qq < /dev/null
 }
 
 # Function to run apt-get install with proper settings
 safe_apt_install() {
+    local lock_timeout="${APT_LOCK_WAIT_TIMEOUT:-120}"
     setup_noninteractive_apt
-    _wait_for_apt_locks 120
-    sudo -E apt-get install -y -qq -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" "$@" < /dev/null
+    _wait_for_apt_locks "$lock_timeout"
+    sudo -E apt-get -o "DPkg::Lock::Timeout=${lock_timeout}" install -y -qq -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" "$@" < /dev/null
 }
 
 # Function to update package lists
 update_package_lists() {
     log_info "Updating package lists..."
 
-    # Reuse the shared lock-waiting helper (120s timeout, force-kill on expiry)
-    _wait_for_apt_locks 120
+    local lock_timeout="${APT_LOCK_WAIT_TIMEOUT:-120}"
+
+    # Reuse the shared lock-waiting helper (monotonic timeout, clean recovery on expiry)
+    _wait_for_apt_locks "$lock_timeout"
 
     if log_command "safe_apt_update"; then
         log_success "Package lists updated successfully"
@@ -118,7 +156,9 @@ update_package_lists() {
         # Run upgrade if requested
         if [ "${RUN_APT_UPGRADE:-false}" = "true" ]; then
             log_info "Running apt-get upgrade as requested..."
-            if log_command "sudo -E apt-get upgrade -y -qq"; then
+            setup_noninteractive_apt
+            _wait_for_apt_locks "$lock_timeout"
+            if log_command "sudo -E apt-get -o DPkg::Lock::Timeout=${lock_timeout} upgrade -y -qq -o Dpkg::Options::=\"--force-confdef\" -o Dpkg::Options::=\"--force-confold\" < /dev/null"; then
                 log_success "System packages upgraded successfully"
             else
                 log_error "Failed to upgrade system packages"
@@ -759,13 +799,16 @@ install_prerequisites() {
 
 # Function to clean up package cache
 cleanup_package_cache() {
+    local lock_timeout="${APT_LOCK_WAIT_TIMEOUT:-120}"
     log_info "Cleaning up package cache..."
+    setup_noninteractive_apt
+    _wait_for_apt_locks "$lock_timeout"
     
-    if log_command "sudo apt-get autoremove -y"; then
+    if log_command "sudo -E apt-get -o DPkg::Lock::Timeout=${lock_timeout} autoremove -y < /dev/null"; then
         log_debug "Autoremove completed"
     fi
     
-    if log_command "sudo apt-get autoclean"; then
+    if log_command "sudo -E apt-get -o DPkg::Lock::Timeout=${lock_timeout} autoclean < /dev/null"; then
         log_debug "Autoclean completed"
     fi
     
@@ -774,10 +817,13 @@ cleanup_package_cache() {
 
 # Function to upgrade all packages
 upgrade_all_packages() {
+    local lock_timeout="${APT_LOCK_WAIT_TIMEOUT:-120}"
     log_info "Upgrading all packages..."
     
     if update_package_lists; then
-        if log_command "sudo apt-get upgrade -y"; then
+        setup_noninteractive_apt
+        _wait_for_apt_locks "$lock_timeout"
+        if log_command "sudo -E apt-get -o DPkg::Lock::Timeout=${lock_timeout} upgrade -y -o Dpkg::Options::=\"--force-confdef\" -o Dpkg::Options::=\"--force-confold\" < /dev/null"; then
             log_success "All packages upgraded successfully"
             cleanup_package_cache
             return 0

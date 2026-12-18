@@ -65,6 +65,9 @@ jobs:
       - name: Run installation framework unit tests
         run: bash src/tests/test-framework.sh
 
+      - name: Run package manager lock resilience unit tests
+        run: bash src/tests/test-package-manager.sh
+
       - name: Run security helper and input validation unit tests
         run: bash src/tests/test-security.sh
 

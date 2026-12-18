@@ -100,9 +100,13 @@ EOF
         return 1
     fi
     
-    # Parse release information
+    # Parse release information (works with both pretty-printed and compact JSON)
     local tag_name
-    tag_name=$(echo "$release_info" | grep '"tag_name":' | sed -E 's/.*"([^"]+)".*/\1/')
+    if command -v parse_github_release_tag >/dev/null 2>&1; then
+        tag_name=$(parse_github_release_tag "$release_info")
+    else
+        tag_name=$(printf '%s\n' "$release_info" | grep -oE '"tag_name"[[:space:]]*:[[:space:]]*"[^"]*"' | head -n1 | sed -E 's/^"tag_name"[[:space:]]*:[[:space:]]*"([^"]*)"$/\1/')
+    fi
     local version
     version=$(echo "$tag_name" | sed 's/^v//')
     

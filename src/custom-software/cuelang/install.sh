@@ -32,7 +32,7 @@ install_cuelang() {
             # Get latest version from GitHub API
             log_info "Checking for latest CUE version..."
             local latest_version
-            latest_version=$(curl -s https://api.github.com/repos/cue-lang/cue/releases/latest | grep -o '"tag_name": "v[^"]*"' | cut -d'"' -f4)
+            latest_version=$(curl -s https://api.github.com/repos/cue-lang/cue/releases/latest | grep -oE '"tag_name"[[:space:]]*:[[:space:]]*"v[^"]*"' | head -n1 | cut -d'"' -f4)
             
             if [ "$current_version" = "$latest_version" ]; then
                 log_success "CUE is already up to date: $current_version"
@@ -58,7 +58,7 @@ install_cuelang() {
     # Get the latest version from GitHub API
     log_info "Fetching latest CUE version..."
     local latest_version
-    latest_version=$(curl -s https://api.github.com/repos/cue-lang/cue/releases/latest | grep -o '"tag_name": "v[^"]*"' | cut -d'"' -f4)
+    latest_version=$(curl -s https://api.github.com/repos/cue-lang/cue/releases/latest | grep -oE '"tag_name"[[:space:]]*:[[:space:]]*"v[^"]*"' | head -n1 | cut -d'"' -f4)
 
     if [ -z "$latest_version" ]; then
         log_error "Failed to fetch latest CUE version"

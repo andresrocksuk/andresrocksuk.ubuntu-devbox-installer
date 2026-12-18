@@ -98,9 +98,16 @@ install_fastfetch_fallback() {
         return 1
     fi
     
-    # Parse release information
-    local tag_name=$(echo "$release_info" | grep '"tag_name":' | sed -E 's/.*"([^"]+)".*/\1/')
-    local download_url=$(echo "$release_info" | grep '"browser_download_url":.*linux-amd64\.deb"' | sed -E 's/.*"([^"]+)".*/\1/')
+    # Parse release information (works with both pretty-printed and compact JSON)
+    local tag_name=""
+    local download_url=""
+    if command -v parse_github_release_tag >/dev/null 2>&1; then
+        tag_name=$(parse_github_release_tag "$release_info")
+        download_url=$(parse_github_release_asset_url "$release_info" "linux-amd64\\.deb$")
+    else
+        tag_name=$(printf '%s\n' "$release_info" | grep -oE '"tag_name"[[:space:]]*:[[:space:]]*"[^"]*"' | head -n1 | sed -E 's/^"tag_name"[[:space:]]*:[[:space:]]*"([^"]*)"$/\1/')
+        download_url=$(printf '%s\n' "$release_info" | grep -oE '"browser_download_url"[[:space:]]*:[[:space:]]*"[^"]*"' | sed -E 's/^"browser_download_url"[[:space:]]*:[[:space:]]*"([^"]*)"$/\1/' | grep -E "linux-amd64\.deb$" | head -n1)
+    fi
     
     if [ -z "$tag_name" ] || [ -z "$download_url" ]; then
         log_error "Could not parse release information"

@@ -189,6 +189,46 @@ test_safe_apt_passes_dpkg_lock_timeout() {
     return 0
 }
 
+# Test 4: parse_github_release_tag and parse_github_release_asset_url handle both compact and pretty JSON
+test_parse_github_release_json() {
+    local compact_json='{"tag_name":"v1.13.12","assets":[{"name":"tofu_1.13.12_linux_amd64.zip","browser_download_url":"https://github.com/opentofu/opentofu/releases/download/v1.13.12/tofu_1.13.12_linux_amd64.zip"},{"name":"tofu_1.13.12_linux_arm64.zip","browser_download_url":"https://github.com/opentofu/opentofu/releases/download/v1.13.12/tofu_1.13.12_linux_arm64.zip"}],"body":"### SECURITY ADVISORIES:\r\n- Resolved CVE"}'
+    local pretty_json
+    pretty_json=$(cat <<'EOF'
+{
+  "tag_name": "v1.13.12",
+  "assets": [
+    {
+      "name": "tofu_1.13.12_linux_amd64.zip",
+      "browser_download_url": "https://github.com/opentofu/opentofu/releases/download/v1.13.12/tofu_1.13.12_linux_amd64.zip"
+    }
+  ],
+  "body": "### SECURITY ADVISORIES:\r\n- Resolved CVE"
+}
+EOF
+)
+
+    local tag url
+    tag=$(parse_github_release_tag "$compact_json")
+    url=$(parse_github_release_asset_url "$compact_json" 'tofu_.*_linux_amd64\.zip$')
+    [ "$tag" = "v1.13.12" ] || return 1
+    [ "$url" = "https://github.com/opentofu/opentofu/releases/download/v1.13.12/tofu_1.13.12_linux_amd64.zip" ] || return 1
+
+    tag=$(parse_github_release_tag "$pretty_json")
+    url=$(parse_github_release_asset_url "$pretty_json" 'tofu_.*_linux_amd64\.zip$')
+    [ "$tag" = "v1.13.12" ] || return 1
+    [ "$url" = "https://github.com/opentofu/opentofu/releases/download/v1.13.12/tofu_1.13.12_linux_amd64.zip" ] || return 1
+
+    # Also verify fallback regex parser when jq is unavailable
+    command_exists() {
+        [ "$1" != "jq" ] && command -v "$1" >/dev/null 2>&1
+    }
+    tag=$(parse_github_release_tag "$compact_json")
+    url=$(parse_github_release_asset_url "$compact_json" 'tofu_.*_linux_amd64\.zip$')
+    [ "$tag" = "v1.13.12" ] || return 1
+    [ "$url" = "https://github.com/opentofu/opentofu/releases/download/v1.13.12/tofu_1.13.12_linux_amd64.zip" ] || return 1
+    return 0
+}
+
 echo "===================================="
 echo "Package Manager Lock Resilience Tests"
 echo "===================================="
@@ -196,6 +236,7 @@ echo "===================================="
 run_test "Wall-clock jumps do not trigger premature lock timeout" test_wait_ignores_wall_clock_jumps
 run_test "Timeout stops apt-daily, clears sibling locks, and repairs dpkg" test_timeout_clears_sibling_locks_and_repairs_dpkg
 run_test "safe_apt_update/install pass DPkg::Lock::Timeout to apt-get" test_safe_apt_passes_dpkg_lock_timeout
+run_test "GitHub release JSON parser handles compact and pretty JSON" test_parse_github_release_json
 
 echo "===================================="
 echo "Results: $TESTS_PASSED passed, $TESTS_FAILED failed"

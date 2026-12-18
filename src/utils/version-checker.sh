@@ -225,18 +225,65 @@ check_software_version() {
     fi
 }
 
+# Function to extract tag_name from GitHub release JSON (supports both pretty-printed and compact JSON)
+parse_github_release_tag() {
+    local release_json="$1"
+    [ -n "$release_json" ] || return 1
+
+    if command_exists "jq"; then
+        local parsed
+        parsed=$(printf '%s\n' "$release_json" | jq -r '.tag_name // empty' 2>/dev/null || true)
+        if [ -n "$parsed" ]; then
+            printf '%s\n' "$parsed"
+            return 0
+        fi
+    fi
+
+    printf '%s\n' "$release_json" \
+        | grep -oE '"tag_name"[[:space:]]*:[[:space:]]*"[^"]*"' \
+        | head -n1 \
+        | sed -E 's/^"tag_name"[[:space:]]*:[[:space:]]*"([^"]*)"$/\1/'
+}
+
+# Function to extract matching asset browser_download_url from GitHub release JSON
+parse_github_release_asset_url() {
+    local release_json="$1"
+    local asset_regex="$2"
+    [ -n "$release_json" ] && [ -n "$asset_regex" ] || return 1
+
+    if command_exists "jq"; then
+        local parsed
+        parsed=$(printf '%s\n' "$release_json" | jq -r --arg pattern "$asset_regex" '.assets[]? | select(.name | test($pattern)) | .browser_download_url' 2>/dev/null | head -n1 || true)
+        if [ -n "$parsed" ]; then
+            printf '%s\n' "$parsed"
+            return 0
+        fi
+    fi
+
+    printf '%s\n' "$release_json" \
+        | grep -oE '"browser_download_url"[[:space:]]*:[[:space:]]*"[^"]*"' \
+        | sed -E 's/^"browser_download_url"[[:space:]]*:[[:space:]]*"([^"]*)"$/\1/' \
+        | grep -E "$asset_regex" \
+        | head -n1
+}
+
 # Function to get latest version from GitHub releases
 get_github_latest_version() {
     local repo="$1"
-    local version
+    local release_info=""
+    local version=""
     
     log_debug "Fetching latest version for GitHub repo: $repo"
     
     # Try using GitHub API
     if command_exists "curl"; then
-        version=$(curl -s "https://api.github.com/repos/$repo/releases/latest" | grep '"tag_name":' | sed -E 's/.*"([^"]+)".*/\1/' | sed 's/^v//')
+        release_info=$(curl -s "https://api.github.com/repos/$repo/releases/latest")
     elif command_exists "wget"; then
-        version=$(wget -qO- "https://api.github.com/repos/$repo/releases/latest" | grep '"tag_name":' | sed -E 's/.*"([^"]+)".*/\1/' | sed 's/^v//')
+        release_info=$(wget -qO- "https://api.github.com/repos/$repo/releases/latest")
+    fi
+
+    if [ -n "$release_info" ]; then
+        version=$(parse_github_release_tag "$release_info" | sed 's/^v//')
     fi
     
     if [ -n "$version" ] && [ "$version" != "null" ]; then

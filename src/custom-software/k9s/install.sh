@@ -126,12 +126,17 @@ install_k9s() {
         return 1
     fi
     
-    # Parse release information
+    # Parse release information (works with both pretty-printed and compact JSON)
     local tag_name
-    tag_name=$(echo "$release_info" | grep '"tag_name":' | sed -E 's/.*"([^"]+)".*/\1/')
     local download_url
     # k9s uses different naming: k9s_Linux_amd64.tar.gz
-    download_url=$(echo "$release_info" | grep '"browser_download_url":' | grep "k9s_Linux_${arch}" | grep "\.tar\.gz\"" | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+    if command -v parse_github_release_tag >/dev/null 2>&1; then
+        tag_name=$(parse_github_release_tag "$release_info")
+        download_url=$(parse_github_release_asset_url "$release_info" "k9s_Linux_${arch}\\.tar\\.gz$")
+    else
+        tag_name=$(printf '%s\n' "$release_info" | grep -oE '"tag_name"[[:space:]]*:[[:space:]]*"[^"]*"' | head -n1 | sed -E 's/^"tag_name"[[:space:]]*:[[:space:]]*"([^"]*)"$/\1/')
+        download_url=$(printf '%s\n' "$release_info" | grep -oE '"browser_download_url"[[:space:]]*:[[:space:]]*"[^"]*"' | sed -E 's/^"browser_download_url"[[:space:]]*:[[:space:]]*"([^"]*)"$/\1/' | grep -E "k9s_Linux_${arch}\.tar\.gz$" | head -n1)
+    fi
     
     if [ -z "$tag_name" ] || [ -z "$download_url" ]; then
         log_error "Could not parse release information from GitHub API"

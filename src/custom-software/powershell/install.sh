@@ -42,7 +42,7 @@ install_powershell_core() {
         # Get latest version from GitHub API
         log_info "Checking for latest PowerShell version..."
         local latest_version
-        latest_version=$(curl -s https://api.github.com/repos/PowerShell/PowerShell/releases/latest | grep -o '"tag_name": "v[^"]*"' | cut -d'"' -f4 | cut -d'v' -f2 2>/dev/null || echo "unknown")
+        latest_version=$(curl -s https://api.github.com/repos/PowerShell/PowerShell/releases/latest | grep -oE '"tag_name"[[:space:]]*:[[:space:]]*"v[^"]*"' | head -n1 | cut -d'"' -f4 | sed 's/^v//' 2>/dev/null || echo "unknown")
         
         if [ "$current_version" = "$latest_version" ] && [ "$current_version" != "unknown" ]; then
             log_success "PowerShell is already up to date (version: $current_version)"
